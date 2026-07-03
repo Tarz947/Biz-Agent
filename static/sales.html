@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Sales Ledger</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="app-layout">
+    <!-- Sidebar Navigation -->
+    <div id="sidebar-placeholder" class="sidebar"></div>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px;">
+            <div>
+                <h1 style="font-size: 2rem; font-weight: 700;">Sales Ledger</h1>
+                <p style="color: var(--text-secondary);">Track bargaining, discounts, and staff transactions</p>
+            </div>
+        </header>
+
+        <!-- Filters Section -->
+        <div class="glass-card" style="padding: 24px; margin-bottom: 30px;">
+            <div class="filter-row">
+                <div class="filter-group">
+                    <label for="filter-product">Product Name</label>
+                    <input type="text" id="filter-product" class="glass-input" placeholder="e.g., Dress">
+                </div>
+                <div class="filter-group">
+                    <label for="filter-start-date">Start Date</label>
+                    <input type="date" id="filter-start-date" class="glass-input">
+                </div>
+                <div class="filter-group">
+                    <label for="filter-end-date">End Date</label>
+                    <input type="date" id="filter-end-date" class="glass-input">
+                </div>
+                <div style="display: flex; gap: 12px; margin-top: 10px;">
+                    <button onclick="fetchSales()" class="btn-primary" style="padding: 10px 20px;">Filter</button>
+                    <button onclick="resetFilters()" class="btn-secondary" style="padding: 10px 20px;">Reset</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sales Data Table -->
+        <div class="glass-card" style="padding: 30px;">
+            <div class="table-wrapper">
+                <table class="glass-table">
+                    <thead>
+                        <tr>
+                            <th>Date / Time</th>
+                            <th>Product Name</th>
+                            <th>Qty</th>
+                            <th>Listed Price</th>
+                            <th>Actual Sold Price</th>
+                            <th>Total Sale</th>
+                            <th>Bargain Diff</th>
+                            <th>Recorded By</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sales-tbody">
+                        <tr>
+                            <td colspan="8" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                                Loading sales history...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        let businessCurrency = "UGX";
+
+        function formatCurrency(val) {
+            return `${businessCurrency} ${parseFloat(val).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+        }
+
+        async function fetchSales() {
+            const product = document.getElementById("filter-product").value.trim();
+            const start = document.getElementById("filter-start-date").value;
+            const end = document.getElementById("filter-end-date").value;
+
+            let queryParams = [];
+            if (product) queryParams.push(`product_name=${encodeURIComponent(product)}`);
+            if (start) queryParams.push(`start_date=${start}`);
+            if (end) queryParams.push(`end_date=${end}`);
+
+            const queryString = queryParams.length > 0 ? "?" + queryParams.join("&") : "";
+
+            try {
+                const data = await apiFetch(`/api/sales${queryString}`);
+                if (data) {
+                    renderSalesTable(data);
+                }
+            } catch (error) {
+                console.error("Fetch sales error:", error);
+            }
+        }
+
+        function renderSalesTable(sales) {
+            const tbody = document.getElementById("sales-tbody");
+            tbody.innerHTML = "";
+
+            if (sales.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="8" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                            No sales records found matching the filters.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            sales.forEach(s => {
+                const tr = document.createElement("tr");
+                const dt = new Date(s.created_at).toLocaleString();
+                
+                // Bargain tracking calculation
+                const listedTotal = s.listed_price * s.quantity;
+                const actualTotal = s.actual_price; // already represents the total actual sale price
+                const diff = actualTotal - listedTotal;
+                
+                let diffBadge = "";
+                if (diff < 0) {
+                    diffBadge = `<span style="color: var(--danger); font-weight: 500;">-${formatCurrency(Math.abs(diff))} (Discount)</span>`;
+                } else if (diff > 0) {
+                    diffBadge = `<span style="color: var(--success); font-weight: 500;">+${formatCurrency(diff)} (Bargained Up)</span>`;
+                } else {
+                    diffBadge = `<span style="color: var(--text-secondary);">Exact Price</span>`;
+                }
+
+                const unitActualPrice = s.actual_price / s.quantity;
+
+                tr.innerHTML = `
+                    <td>${dt}</td>
+                    <td style="font-weight: 500;">${s.product_name}</td>
+                    <td>${s.quantity}</td>
+                    <td>${formatCurrency(s.listed_price)}</td>
+                    <td>${formatCurrency(unitActualPrice)}</td>
+                    <td style="font-weight: 600; color: var(--accent-teal);">${formatCurrency(s.actual_price)}</td>
+                    <td>${diffBadge}</td>
+                    <td>${s.recorder_name}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function resetFilters() {
+            document.getElementById("filter-product").value = "";
+            document.getElementById("filter-start-date").value = "";
+            document.getElementById("filter-end-date").value = "";
+            fetchSales();
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            renderSidebar("sales");
+            fetchSales();
+        });
+    </script>
+</body>
+</html>

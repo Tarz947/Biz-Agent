@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Staff Management</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        /* Permission Toggle Switch */
+        .perm-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.06);
+            margin-bottom: 8px;
+            transition: background 0.2s;
+        }
+        .perm-row:hover { background: rgba(255,255,255,0.06); }
+
+        .perm-label { display: flex; flex-direction: column; gap: 2px; }
+        .perm-name { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+        .perm-desc { font-size: 0.78rem; color: var(--text-secondary); }
+
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+            flex-shrink: 0;
+        }
+        .toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .toggle-slider {
+            position: absolute; inset: 0;
+            background: rgba(255,255,255,0.12);
+            border-radius: 24px;
+            cursor: pointer;
+            transition: background 0.25s;
+        }
+        .toggle-slider:before {
+            content: "";
+            position: absolute;
+            height: 18px; width: 18px;
+            left: 3px; bottom: 3px;
+            background: white;
+            border-radius: 50%;
+            transition: transform 0.25s;
+        }
+        .toggle-switch input:checked + .toggle-slider { background: var(--accent-purple); }
+        .toggle-switch input:checked + .toggle-slider:before { transform: translateX(20px); }
+
+        .perm-badge-list { display: flex; flex-wrap: wrap; gap: 5px; }
+        .perm-badge {
+            font-size: 0.72rem; padding: 3px 8px; border-radius: 20px;
+            font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase;
+        }
+        .perm-badge.add_stock    { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); color: #10b981; }
+        .perm-badge.view_reports { background: rgba(124,58,237,0.12); border: 1px solid rgba(124,58,237,0.3); color: var(--accent-purple); }
+        .perm-badge.log_expenses { background: rgba(6,182,212,0.12); border: 1px solid rgba(6,182,212,0.3); color: var(--accent-teal); }
+        .perm-badge.no-perms     { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: var(--text-secondary); }
+    </style>
+</head>
+<body class="app-layout">
+    <div id="sidebar-placeholder" class="sidebar"></div>
+
+    <div class="main-content">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px;">
+            <div>
+                <h1 style="font-size: 2rem; font-weight: 700;">Staff Management</h1>
+                <p style="color: var(--text-secondary);">Manage team members and their permissions</p>
+            </div>
+            <button onclick="openAddModal()" class="btn-primary">+ Add Staff Member</button>
+        </header>
+
+        <div class="glass-card" style="padding: 30px;">
+            <div class="card-header">
+                <h2 class="card-title">Staff Accounts</h2>
+                <span id="staff-count" style="color: var(--text-secondary); font-size: 0.9rem;"></span>
+            </div>
+            <div class="table-wrapper">
+                <table class="glass-table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Username</th>
+                            <th>Permissions</th>
+                            <th>Date Added</th>
+                            <th style="text-align: right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="staff-tbody">
+                        <tr>
+                            <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 30px;">Loading staff members...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Staff Modal -->
+    <div id="staff-modal" class="modal-overlay">
+        <div class="glass-card modal-card">
+            <h2 style="margin-bottom: 24px; font-weight: 600;">Add Staff Member</h2>
+            <form id="staff-form" onsubmit="handleAddStaff(event)">
+                <div class="glass-input-group">
+                    <label for="form-name">Full Name</label>
+                    <input type="text" id="form-name" class="glass-input" placeholder="e.g., James Kasule" required>
+                </div>
+                <div class="glass-input-group">
+                    <label for="form-username">Username</label>
+                    <input type="text" id="form-username" class="glass-input" placeholder="e.g., james.kasule" required>
+                </div>
+                <div class="glass-input-group">
+                    <label for="form-password">Temporary Password</label>
+                    <input type="password" id="form-password" class="glass-input" placeholder="Set a temporary password" required>
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px;">
+                    <button type="button" onclick="closeModal()" class="btn-secondary">Cancel</button>
+                    <button type="submit" class="btn-primary">Create Account</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Permissions Modal -->
+    <div id="perm-modal" class="modal-overlay">
+        <div class="glass-card modal-card" style="max-width: 480px;">
+            <div style="display: flex; align-items: center; gap: 14px; margin-bottom: 20px;">
+                <div id="perm-avatar" style="width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, var(--accent-purple), var(--accent-teal)); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.1rem; flex-shrink: 0;"></div>
+                <div>
+                    <div style="font-size: 1.1rem; font-weight: 600;" id="perm-staff-name"></div>
+                    <div style="font-size: 0.8rem; color: var(--text-secondary);" id="perm-staff-username"></div>
+                </div>
+            </div>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 20px; line-height: 1.5;">
+                Toggle permissions on or off. Changes are saved immediately when you click <strong>Save Permissions</strong>.
+            </p>
+
+            <input type="hidden" id="perm-staff-id">
+
+            <div class="perm-row">
+                <div class="perm-label">
+                    <span class="perm-name">📦 Add Stock</span>
+                    <span class="perm-desc">Add new products or restock existing inventory</span>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="perm-add_stock">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div class="perm-row">
+                <div class="perm-label">
+                    <span class="perm-name">📊 View Reports</span>
+                    <span class="perm-desc">Access sales reports, expenses, and financial summaries</span>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="perm-view_reports">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div class="perm-row">
+                <div class="perm-label">
+                    <span class="perm-name">💸 Log Expenses</span>
+                    <span class="perm-desc">Record business expenses and operational costs</span>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="perm-log_expenses">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px;">
+                <button type="button" onclick="closePermModal()" class="btn-secondary">Cancel</button>
+                <button onclick="savePermissions()" class="btn-primary">Save Permissions</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reset Password Modal -->
+    <div id="reset-modal" class="modal-overlay">
+        <div class="glass-card modal-card">
+            <h2 style="margin-bottom: 8px; font-weight: 600;">Reset Password</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 24px; font-size: 0.9rem;">
+                Resetting password for: <strong id="reset-staff-name" style="color: var(--text-primary);"></strong>
+            </p>
+            <form id="reset-form" onsubmit="handleResetPassword(event)">
+                <input type="hidden" id="reset-staff-id">
+                <div class="glass-input-group">
+                    <label for="reset-password">New Password</label>
+                    <input type="password" id="reset-password" class="glass-input" placeholder="Enter new password" required>
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px;">
+                    <button type="button" onclick="closeResetModal()" class="btn-secondary">Cancel</button>
+                    <button type="submit" class="btn-primary">Reset Password</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        const PERM_DEFS = {
+            add_stock:    { label: "Add Stock",    badgeClass: "add_stock" },
+            view_reports: { label: "Reports",      badgeClass: "view_reports" },
+            log_expenses: { label: "Log Expenses", badgeClass: "log_expenses" }
+        };
+
+        async function fetchStaff() {
+            const data = await apiFetch("/api/staff");
+            if (data) {
+                document.getElementById("staff-count").innerText = `${data.length} member${data.length !== 1 ? 's' : ''}`;
+                renderStaffTable(data);
+            }
+        }
+
+        function renderStaffTable(staff) {
+            const tbody = document.getElementById("staff-tbody");
+            tbody.innerHTML = "";
+
+            if (staff.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--text-secondary);padding:30px;">No staff members yet. Add your first team member above.</td></tr>`;
+                return;
+            }
+
+            staff.forEach(s => {
+                const tr = document.createElement("tr");
+                const dateAdded = new Date(s.created_at).toLocaleDateString();
+                const perms = s.permissions || [];
+
+                let badgesHtml;
+                if (perms.length === 0) {
+                    badgesHtml = `<span class="perm-badge no-perms">Sales only</span>`;
+                } else {
+                    badgesHtml = perms.map(p => {
+                        const def = PERM_DEFS[p] || { label: p, badgeClass: "" };
+                        return `<span class="perm-badge ${def.badgeClass}">${def.label}</span>`;
+                    }).join("");
+                }
+
+                tr.innerHTML = `
+                    <td>
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--accent-purple),var(--accent-teal));display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.9rem;flex-shrink:0;">
+                                ${s.name.charAt(0).toUpperCase()}
+                            </div>
+                            <span style="font-weight:500;">${s.name}</span>
+                        </div>
+                    </td>
+                    <td style="color:var(--text-secondary);">${s.username}</td>
+                    <td>
+                        <div class="perm-badge-list">${badgesHtml}</div>
+                    </td>
+                    <td style="color:var(--text-secondary);">${dateAdded}</td>
+                    <td style="text-align:right;">
+                        <button onclick='openPermModal(${s.id}, ${JSON.stringify(s.name)}, ${JSON.stringify(s.username)}, ${JSON.stringify(perms)})' class="btn-secondary" style="padding:6px 12px;font-size:0.85rem;margin-right:6px;">Permissions</button>
+                        <button onclick='openResetModal(${s.id}, ${JSON.stringify(s.name)})' class="btn-secondary" style="padding:6px 12px;font-size:0.85rem;margin-right:6px;">Reset PW</button>
+                        <button onclick='handleDelete(${s.id}, ${JSON.stringify(s.name)})' class="btn-danger" style="padding:6px 12px;font-size:0.85rem;">Remove</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // --- Add Modal ---
+        const staffModal = document.getElementById("staff-modal");
+        function openAddModal() { document.getElementById("staff-form").reset(); staffModal.classList.add("active"); }
+        function closeModal() { staffModal.classList.remove("active"); }
+
+        async function handleAddStaff(e) {
+            e.preventDefault();
+            const payload = {
+                name: document.getElementById("form-name").value.trim(),
+                username: document.getElementById("form-username").value.trim(),
+                password: document.getElementById("form-password").value
+            };
+            const data = await apiFetch("/api/staff", { method: "POST", body: payload });
+            if (data) { showToast("Staff member added!"); closeModal(); fetchStaff(); }
+        }
+
+        // --- Permissions Modal ---
+        const permModal = document.getElementById("perm-modal");
+
+        function openPermModal(id, name, username, currentPerms) {
+            document.getElementById("perm-staff-id").value = id;
+            document.getElementById("perm-staff-name").innerText = name;
+            document.getElementById("perm-staff-username").innerText = "@" + username;
+            document.getElementById("perm-avatar").innerText = name.charAt(0).toUpperCase();
+            // Set toggle states
+            ["add_stock", "view_reports", "log_expenses"].forEach(p => {
+                document.getElementById("perm-" + p).checked = currentPerms.includes(p);
+            });
+            permModal.classList.add("active");
+        }
+
+        function closePermModal() { permModal.classList.remove("active"); }
+
+        async function savePermissions() {
+            const staffId = document.getElementById("perm-staff-id").value;
+            const permissions = ["add_stock", "view_reports", "log_expenses"].filter(p =>
+                document.getElementById("perm-" + p).checked
+            );
+            const data = await apiFetch(`/api/staff/${staffId}/permissions`, {
+                method: "POST",
+                body: { permissions }
+            });
+            if (data) {
+                showToast("Permissions updated successfully!");
+                closePermModal();
+                fetchStaff();
+            }
+        }
+
+        // --- Reset Password Modal ---
+        const resetModal = document.getElementById("reset-modal");
+
+        function openResetModal(id, name) {
+            document.getElementById("reset-staff-id").value = id;
+            document.getElementById("reset-staff-name").innerText = name;
+            document.getElementById("reset-form").reset();
+            resetModal.classList.add("active");
+        }
+        function closeResetModal() { resetModal.classList.remove("active"); }
+
+        async function handleResetPassword(e) {
+            e.preventDefault();
+            const staffId = document.getElementById("reset-staff-id").value;
+            const newPassword = document.getElementById("reset-password").value;
+            const data = await apiFetch(`/api/staff/${staffId}/reset-password`, {
+                method: "POST",
+                body: { new_password: newPassword }
+            });
+            if (data) { showToast("Password reset successfully!"); closeResetModal(); }
+        }
+
+        // --- Delete ---
+        async function handleDelete(id, name) {
+            if (!confirm(`Remove ${name} from your staff? They will lose access immediately.`)) return;
+            const data = await apiFetch(`/api/staff/${id}`, { method: "DELETE" });
+            if (data) { showToast(`${name} has been removed.`); fetchStaff(); }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            renderSidebar("staff");
+            fetchStaff();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Login / Register</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="auth-wrapper">
+    <div class="glass-card auth-container">
+        <div class="logo" style="justify-content: center; margin-bottom: 20px;">
+            Biz<span>Agent</span>
+        </div>
+        
+        <div class="auth-tabs">
+            <div id="tab-login" class="auth-tab active" onclick="switchTab('login')">Log In</div>
+            <div id="tab-register" class="auth-tab" onclick="switchTab('register')">Register</div>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" onsubmit="handleLogin(event)">
+            <div class="glass-input-group">
+                <label for="login-username">Username</label>
+                <input type="text" id="login-username" class="glass-input" placeholder="Enter username" required>
+            </div>
+            <div class="glass-input-group">
+                <label for="login-password">Password</label>
+                <input type="password" id="login-password" class="glass-input" placeholder="Enter password" required>
+            </div>
+            <button type="submit" class="btn-primary" style="width: 100%; margin-top: 10px;">Log In</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" onsubmit="handleRegister(event)" style="display: none;">
+            <div class="glass-input-group">
+                <label for="reg-bizname">Business Name</label>
+                <input type="text" id="reg-bizname" class="glass-input" placeholder="e.g., Mukono Dress Shop" required>
+            </div>
+            <div class="glass-input-group">
+                <label for="reg-ownername">Owner Name</label>
+                <input type="text" id="reg-ownername" class="glass-input" placeholder="e.g., Sarah Namubiru" required>
+            </div>
+            <div class="glass-input-group">
+                <label for="reg-username">Username</label>
+                <input type="text" id="reg-username" class="glass-input" placeholder="Choose a username" required>
+            </div>
+            <div class="glass-input-group">
+                <label for="reg-password">Password</label>
+                <input type="password" id="reg-password" class="glass-input" placeholder="Create a password" required>
+            </div>
+            <button type="submit" class="btn-primary" style="width: 100%; margin-top: 10px;">Register Business</button>
+        </form>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        function switchTab(mode) {
+            const loginForm = document.getElementById("login-form");
+            const registerForm = document.getElementById("register-form");
+            const tabLogin = document.getElementById("tab-login");
+            const tabRegister = document.getElementById("tab-register");
+
+            if (mode === "login") {
+                loginForm.style.display = "block";
+                registerForm.style.display = "none";
+                tabLogin.classList.add("active");
+                tabRegister.classList.remove("active");
+            } else {
+                loginForm.style.display = "none";
+                registerForm.style.display = "block";
+                tabLogin.classList.remove("active");
+                tabRegister.classList.add("active");
+            }
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            const username = document.getElementById("login-username").value.trim();
+            const password = document.getElementById("login-password").value;
+
+            try {
+                const response = await fetch("/api/auth/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username, password })
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || "Authentication failed");
+                }
+
+                const data = await response.json();
+                
+                // Store auth details
+                localStorage.setItem("token", data.token);
+                localStorage.setItem("user", JSON.stringify({
+                    name: data.name,
+                    username: data.username,
+                    role: data.role
+                }));
+                localStorage.setItem("pending_onboarding", data.pending_onboarding ? "true" : "false");
+
+                showToast("Login successful!");
+                setTimeout(() => {
+                    redirectBasedOnRole();
+                }, 1000);
+
+            } catch (error) {
+                showToast(error.message, "error");
+            }
+        }
+
+        async function handleRegister(e) {
+            e.preventDefault();
+            const business_name = document.getElementById("reg-bizname").value.trim();
+            const owner_name = document.getElementById("reg-ownername").value.trim();
+            const username = document.getElementById("reg-username").value.trim();
+            const password = document.getElementById("reg-password").value;
+
+            try {
+                const response = await fetch("/api/auth/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ business_name, owner_name, username, password })
+                });
+
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail || "Registration failed");
+                }
+
+                const data = await response.json();
+                
+                // Store auth details
+                localStorage.setItem("token", data.token);
+                localStorage.setItem("user", JSON.stringify({
+                    id: data.id,
+                    name: owner_name,
+                    username: data.username,
+                    role: data.role
+                }));
+                localStorage.setItem("pending_onboarding", "true");
+
+                showToast("Registration successful! Redirecting to onboarding...");
+                setTimeout(() => {
+                    window.location.href = "/onboarding";
+                }, 1500);
+
+            } catch (error) {
+                showToast(error.message, "error");
+            }
+        }
+    </script>
+</body>
+</html>

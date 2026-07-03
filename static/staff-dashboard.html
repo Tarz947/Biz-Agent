@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Staff Panel</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="app-layout">
+    <!-- Sidebar Navigation -->
+    <div id="sidebar-placeholder" class="sidebar"></div>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px;">
+            <div>
+                <h1 style="font-size: 2rem; font-weight: 700;">Staff Panel</h1>
+                <p style="color: var(--text-secondary);" id="welcome-text">Loading...</p>
+            </div>
+            <div id="date-display" style="font-weight: 500; color: var(--accent-teal);"></div>
+        </header>
+
+        <!-- Staff KPIs -->
+        <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 40px;">
+            <div class="glass-card kpi-card">
+                <div class="kpi-icon purple">🛒</div>
+                <div class="kpi-details">
+                    <span class="kpi-title">My Sales Today</span>
+                    <span class="kpi-value" id="kpi-sales-count">0</span>
+                </div>
+            </div>
+            <div class="glass-card kpi-card">
+                <div class="kpi-icon teal">💵</div>
+                <div class="kpi-details">
+                    <span class="kpi-title">Sales Value Today</span>
+                    <span class="kpi-value" id="kpi-sales-total">UGX 0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Low Stock Alert Banner -->
+        <div id="low-stock-banner" class="alert-banner" style="display: none; margin-bottom: 30px;">
+            <div class="alert-banner-icon">⚠️</div>
+            <div class="alert-banner-content" id="low-stock-message"></div>
+        </div>
+
+        <!-- Dashboard Grid: Stock Table + AI Chat -->
+        <div class="dashboard-grid">
+            <!-- Product Stock & Prices (No buying prices) -->
+            <div class="glass-card activity-card">
+                <div class="card-header">
+                    <h2 class="card-title">Product Stock &amp; Prices</h2>
+                    <input type="text" id="stock-search" class="glass-input" placeholder="Search product..." style="max-width: 200px; padding: 8px 12px;" oninput="filterStockTable()">
+                </div>
+                <div class="table-wrapper">
+                    <table class="glass-table" id="stock-table">
+                        <thead>
+                            <tr>
+                                <th>Product Name</th>
+                                <th>Selling Price</th>
+                                <th>Stock Level</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stock-tbody">
+                            <tr>
+                                <td colspan="3" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                                    Loading inventory...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- AI Chat (Restricted — staff only tools) -->
+            <div class="glass-card chat-card">
+                <div class="chat-header">
+                    <div class="chat-dot"></div>
+                    <div>
+                        <div style="font-weight: 600;">BizAgent Assistant</div>
+                        <div style="font-size: 0.75rem; color: var(--text-secondary);">Staff Mode — Limited Access</div>
+                    </div>
+                </div>
+                <div id="chat-messages" class="chat-messages">
+                    <div class="msg-bubble model">
+                        Hello! I'm here to help you record sales and check stock. 👋<br><br>
+                        Try saying:
+                        <ul style="margin-left: 20px; margin-top: 8px;">
+                            <li>"I sold 2 black dresses at 45,000 each"</li>
+                            <li>"sold 5 men's shirts"</li>
+                            <li>"What items are running low?"</li>
+                            <li>"Show stock for blue jeans"</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <input type="text" id="chat-input" class="glass-input" placeholder="Record a sale or check stock...">
+                    <button id="send-btn" class="btn-primary">Send</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        let allProducts = [];
+        let businessCurrency = "UGX";
+
+        function formatCurrency(val) {
+            return `${businessCurrency} ${parseFloat(val).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+        }
+
+        async function loadStaffDashboardData() {
+            try {
+                // Load dashboard stats (staff-restricted)
+                const stats = await apiFetch("/api/dashboard");
+                if (stats) {
+                    document.getElementById("kpi-sales-count").innerText = stats.sales_count_today;
+                    document.getElementById("kpi-sales-total").innerText = formatCurrency(stats.sales_total_today);
+
+                    // Low stock alerts
+                    const banner = document.getElementById("low-stock-banner");
+                    const msgEl = document.getElementById("low-stock-message");
+                    if (stats.low_stock_alerts && stats.low_stock_alerts.length > 0) {
+                        banner.style.display = "flex";
+                        const items = stats.low_stock_alerts.map(i => `<strong>${i.name}</strong> (${i.stock_quantity} left)`).join(", ");
+                        msgEl.innerHTML = `⚠️ Low stock on: ${items}. Please notify the owner.`;
+                    } else {
+                        banner.style.display = "none";
+                    }
+                }
+
+                // Load products (staff view: no buying price)
+                const products = await apiFetch("/api/products");
+                if (products) {
+                    allProducts = products;
+                    renderStockTable(allProducts);
+                }
+            } catch (err) {
+                console.error("Staff dashboard load error:", err);
+            }
+        }
+
+        function renderStockTable(products) {
+            const tbody = document.getElementById("stock-tbody");
+            tbody.innerHTML = "";
+
+            if (!products || products.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:var(--text-secondary); padding:30px;">No products in inventory.</td></tr>`;
+                return;
+            }
+
+            products.forEach(p => {
+                const tr = document.createElement("tr");
+                const isLow = p.stock_quantity <= p.low_stock_threshold;
+                if (isLow) tr.className = "low-stock-row";
+
+                const stockDisplay = isLow
+                    ? `<span class="low-stock-badge">${p.stock_quantity} — Low!</span>`
+                    : `<span style="color:var(--success); font-weight:500;">${p.stock_quantity} in stock</span>`;
+
+                tr.innerHTML = `
+                    <td style="font-weight: 500;">${p.name}</td>
+                    <td style="font-weight: 600; color: var(--accent-teal);">${formatCurrency(p.selling_price)}</td>
+                    <td>${stockDisplay}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function filterStockTable() {
+            const query = document.getElementById("stock-search").value.toLowerCase().trim();
+            const filtered = allProducts.filter(p => p.name.toLowerCase().includes(query));
+            renderStockTable(filtered);
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            renderSidebar("staff-dashboard");
+
+            const user = getUser();
+            if (user) {
+                document.getElementById("welcome-text").innerText = `Welcome, ${user.name || user.username}. You can record sales and check stock levels.`;
+            }
+
+            document.getElementById("date-display").innerText = new Date().toLocaleDateString(undefined, {
+                weekday: "long", year: "numeric", month: "long", day: "numeric"
+            });
+
+            // Initialize AI Chat with staff restrictions (handled on backend)
+            initAIChat("chat-messages", "chat-input", "send-btn");
+
+            // Load all data
+            loadStaffDashboardData();
+        });
+    </script>
+</body>
+</html>

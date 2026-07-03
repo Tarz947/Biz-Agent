@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Onboarding</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .onboarding-chat-box {
+            display: flex;
+            flex-direction: column;
+            height: 500px;
+            width: 100%;
+        }
+        .chat-input-area input {
+            flex-grow: 1;
+        }
+    </style>
+</head>
+<body class="onboarding-wrapper">
+    <div class="glass-card onboarding-chat-box">
+        <div class="chat-header">
+            <div class="chat-dot"></div>
+            <div style="font-weight: 600;">Setup Assistant</div>
+        </div>
+        <div id="chat-messages" class="chat-messages">
+            <!-- Messages will be appended here -->
+        </div>
+        <div class="chat-input-area">
+            <input type="text" id="chat-input" class="glass-input" placeholder="Type your answer here..." autofocus>
+            <button id="send-btn" class="btn-primary">Send</button>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        // Make sure user is logged in
+        if (!isLoggedIn()) {
+            window.location.href = "/login";
+        }
+
+        const messagesContainer = document.getElementById("chat-messages");
+        const chatInput = document.getElementById("chat-input");
+        const sendBtn = document.getElementById("send-btn");
+
+        const questions = [
+            "What is the name of your business?",
+            "What is your name?",
+            "What type of business do you run? (clothes shop, pharmacy, food stall, hardware store, salon, or describe yours)",
+            "What currency do you use? Default is UGX."
+        ];
+
+        const answers = {
+            business_name: "",
+            owner_name: "",
+            business_type: "",
+            currency: "UGX"
+        };
+
+        let currentQuestionIndex = 0;
+
+        function appendBubble(text, role) {
+            const bubble = document.createElement("div");
+            bubble.className = `msg-bubble ${role}`;
+            bubble.innerHTML = text;
+            messagesContainer.appendChild(bubble);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function askQuestion() {
+            if (currentQuestionIndex < questions.length) {
+                setTimeout(() => {
+                    appendBubble(questions[currentQuestionIndex], "model");
+                }, 400);
+            }
+        }
+
+        async function handleUserInput() {
+            const val = chatInput.value.trim();
+            if (!val && currentQuestionIndex !== 3) return; // Allow empty only for currency
+
+            chatInput.value = "";
+            appendBubble(val || "(Default UGX)", "user");
+
+            // Save answer
+            if (currentQuestionIndex === 0) {
+                answers.business_name = val;
+            } else if (currentQuestionIndex === 1) {
+                answers.owner_name = val;
+            } else if (currentQuestionIndex === 2) {
+                answers.business_type = val;
+            } else if (currentQuestionIndex === 3) {
+                answers.currency = val || "UGX";
+            }
+
+            currentQuestionIndex++;
+
+            if (currentQuestionIndex < questions.length) {
+                askQuestion();
+            } else {
+                appendBubble("Thank you! Setting up your business profile now...", "model thinking");
+                
+                try {
+                    const data = await apiFetch("/api/onboarding", {
+                        method: "POST",
+                        body: answers
+                    });
+
+                    if (data && data.status === "success") {
+                        // Onboarding complete
+                        localStorage.setItem("pending_onboarding", "false");
+                        
+                        // Update stored user name
+                        const user = getUser();
+                        if (user) {
+                            user.name = answers.owner_name;
+                            localStorage.setItem("user", JSON.stringify(user));
+                        }
+
+                        appendBubble(`Welcome to BizAgent! Setup is complete. Redirecting you to your dashboard...`, "model");
+                        showToast("Setup completed successfully!");
+                        
+                        setTimeout(() => {
+                            window.location.href = "/dashboard";
+                        }, 2000);
+                    }
+                } catch (error) {
+                    appendBubble(`Oops! Something went wrong: ${error.message}. Please reload the page to try again.`, "model");
+                }
+            }
+        }
+
+        // Initialize Onboarding
+        document.addEventListener("DOMContentLoaded", () => {
+            appendBubble("Hello! Welcome to BizAgent. Let's set up your business profile in 4 quick steps.", "model");
+            askQuestion();
+
+            sendBtn.addEventListener("click", handleUserInput);
+            chatInput.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    handleUserInput();
+                }
+            });
+        });
+    </script>
+</body>
+</html>

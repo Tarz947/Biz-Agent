@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="app-layout">
+    <!-- Sidebar Navigation -->
+    <div id="sidebar-placeholder" class="sidebar"></div>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px;">
+            <div>
+                <h1 style="font-size: 2rem; font-weight: 700;">Owner Dashboard</h1>
+                <p style="color: var(--text-secondary);" id="welcome-text">Welcome back</p>
+            </div>
+            <div id="date-display" style="font-weight: 500; color: var(--accent-teal);"></div>
+        </header>
+
+        <!-- Low Stock Alert Banner -->
+        <div id="low-stock-banner" class="alert-banner" style="display: none;">
+            <div class="alert-banner-icon">⚠️</div>
+            <div class="alert-banner-content" id="low-stock-message">
+                <!-- Low stock details -->
+            </div>
+        </div>
+
+        <!-- KPI Metrics Grid -->
+        <div class="kpi-grid">
+            <div class="glass-card kpi-card">
+                <div class="kpi-icon purple">💰</div>
+                <div class="kpi-details">
+                    <span class="kpi-title">Today's Sales</span>
+                    <span class="kpi-value" id="kpi-sales">UGX 0</span>
+                </div>
+            </div>
+            <div class="glass-card kpi-card">
+                <div class="kpi-icon teal">💸</div>
+                <div class="kpi-details">
+                    <span class="kpi-title">Today's Expenses</span>
+                    <span class="kpi-value" id="kpi-expenses">UGX 0</span>
+                </div>
+            </div>
+            <div class="glass-card kpi-card">
+                <div class="kpi-icon green">📈</div>
+                <div class="kpi-details">
+                    <span class="kpi-title">Today's Profit</span>
+                    <span class="kpi-value" id="kpi-profit">UGX 0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dashboard Main Grid -->
+        <div class="dashboard-grid">
+            <!-- Recent Transactions -->
+            <div class="glass-card activity-card">
+                <div class="card-header">
+                    <h2 class="card-title">Recent Activity</h2>
+                </div>
+                <div class="table-wrapper">
+                    <table class="glass-table">
+                        <thead>
+                            <tr>
+                                <th>Type</th>
+                                <th>Item / Description</th>
+                                <th>Qty</th>
+                                <th>Amount</th>
+                                <th>Recorded By</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="activity-tbody">
+                            <tr>
+                                <td colspan="6" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                                    Loading activities...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- AI Chat Companion -->
+            <div class="glass-card chat-card">
+                <div class="chat-header">
+                    <div class="chat-dot"></div>
+                    <div style="font-weight: 600;">BizAgent AI Assistant</div>
+                </div>
+                <div id="chat-messages" class="chat-messages">
+                    <div class="msg-bubble model">
+                        Hello! How can I help you manage your business today? <br><br>
+                        You can ask me to:
+                        <ul style="margin-left: 20px; margin-top: 8px;">
+                            <li>Record a sale (e.g., "sold 3 white shirts")</li>
+                            <li>Log an expense (e.g., "spent 20,000 on transport")</li>
+                            <li>Check stock alerts (e.g., "what items are running low?")</li>
+                            <li>Calculate profits (e.g., "how much did I make today?")</li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <input type="text" id="chat-input" class="glass-input" placeholder="Ask BizAgent...">
+                    <button id="send-btn" class="btn-primary">Send</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Staff Activity Log (Owner-only) -->
+        <div id="staff-activity-section" style="display: none; margin-top: 32px;">
+            <div class="glass-card" style="padding: 30px;">
+                <div class="card-header" style="margin-bottom: 20px;">
+                    <h2 class="card-title">🛡️ Staff Activity Log</h2>
+                    <span style="color: var(--text-secondary); font-size: 0.88rem;">Restricted actions performed by your team</span>
+                </div>
+                <div id="staff-activity-empty" style="text-align: center; color: var(--text-secondary); padding: 24px; display: none;">
+                    No staff activities recorded yet.
+                </div>
+                <div id="staff-activity-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        let businessCurrency = "UGX";
+
+        function formatCurrency(val) {
+            return `${businessCurrency} ${parseFloat(val).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+        }
+
+        async function loadDashboardData() {
+            try {
+                const data = await apiFetch("/api/dashboard");
+                if (!data) return;
+
+                // Populate KPI
+                document.getElementById("kpi-sales").innerText = formatCurrency(data.sales_total_today);
+                document.getElementById("kpi-expenses").innerText = formatCurrency(data.expenses_total_today);
+                
+                const profitEl = document.getElementById("kpi-profit");
+                profitEl.innerText = formatCurrency(data.net_profit_today);
+                profitEl.style.color = data.net_profit_today < 0 ? "var(--danger)" : "var(--success)";
+
+                // Low Stock Alerts
+                const banner = document.getElementById("low-stock-banner");
+                const messageBox = document.getElementById("low-stock-message");
+                if (data.low_stock_alerts && data.low_stock_alerts.length > 0) {
+                    banner.style.display = "flex";
+                    const names = data.low_stock_alerts.map(item => `<strong>${item.name}</strong> (${item.stock_quantity} left)`).join(", ");
+                    messageBox.innerHTML = `Attention! The following products are running low: ${names}.`;
+                } else {
+                    banner.style.display = "none";
+                }
+
+                // Recent Activity
+                const tbody = document.getElementById("activity-tbody");
+                tbody.innerHTML = "";
+                if (!data.recent_activity || data.recent_activity.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--text-secondary);padding:30px;">No recent activities today.</td></tr>`;
+                } else {
+                    data.recent_activity.forEach(act => {
+                        const tr = document.createElement("tr");
+                        const timeStr = new Date(act.created_at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+                        const typeBadge = act.type === "sale"
+                            ? `<span style="color: var(--success); font-weight: 600;">Sale</span>`
+                            : `<span style="color: var(--warning); font-weight: 600;">Expense</span>`;
+                        const formattedAmount = act.type === "sale" ? `+ ${formatCurrency(act.amount)}` : `- ${formatCurrency(act.amount)}`;
+                        const amountStyle = act.type === "sale" ? "color: var(--success);" : "color: var(--danger);";
+                        tr.innerHTML = `
+                            <td>${typeBadge}</td>
+                            <td>${act.item}</td>
+                            <td>${act.quantity}</td>
+                            <td style="${amountStyle} font-weight: 500;">${formattedAmount}</td>
+                            <td>${act.recorder}</td>
+                            <td>${timeStr}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                }
+            } catch (error) {
+                console.error("Dashboard error:", error);
+            }
+        }
+
+        async function loadStaffActivities() {
+            const user = getUser();
+            if (!user || user.role !== "owner") return;
+            document.getElementById("staff-activity-section").style.display = "block";
+
+            try {
+                const activities = await apiFetch("/api/staff/activities");
+                if (!activities || activities.length === 0) {
+                    document.getElementById("staff-activity-empty").style.display = "block";
+                    return;
+                }
+
+                const list = document.getElementById("staff-activity-list");
+                list.innerHTML = "";
+                activities.forEach(a => {
+                    const timeStr = new Date(a.created_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                    const div = document.createElement("div");
+                    div.style.cssText = "display:flex;align-items:flex-start;gap:14px;padding:14px 16px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);";
+                    div.innerHTML = `
+                        <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--accent-purple),var(--accent-teal));display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.9rem;flex-shrink:0;">
+                            ${a.staff_name.charAt(0).toUpperCase()}
+                        </div>
+                        <div style="flex:1;min-width:0;">
+                            <div style="font-weight:600;font-size:0.9rem;margin-bottom:3px;">${a.staff_name} <span style="color:var(--text-secondary);font-weight:400;">@${a.staff_username}</span></div>
+                            <div style="color:var(--text-secondary);font-size:0.85rem;line-height:1.4;">${a.action}</div>
+                        </div>
+                        <div style="color:var(--text-secondary);font-size:0.78rem;flex-shrink:0;text-align:right;white-space:nowrap;">${timeStr}</div>
+                    `;
+                    list.appendChild(div);
+                });
+            } catch (error) {
+                console.error("Staff activities error:", error);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            // Set up sidebar
+            renderSidebar("dashboard");
+            
+            // Set up welcome greeting
+            const user = getUser();
+            if (user) {
+                document.getElementById("welcome-text").innerText = `Manage your business operations. User: ${user.name || user.username}`;
+            }
+
+            // Show date
+            document.getElementById("date-display").innerText = new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+            // Initialize chat
+            initAIChat("chat-messages", "chat-input", "send-btn");
+
+            // Load stats and staff activity
+            loadDashboardData();
+            loadStaffActivities();
+        });
+    </script>
+</body>
+</html>

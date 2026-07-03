@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BizAgent - Expenses Log</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="app-layout">
+    <!-- Sidebar Navigation -->
+    <div id="sidebar-placeholder" class="sidebar"></div>
+
+    <!-- Main Content Area -->
+    <div class="main-content">
+        <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px;">
+            <div>
+                <h1 style="font-size: 2rem; font-weight: 700;">Expenses Log</h1>
+                <p style="color: var(--text-secondary);">Monitor your operational costs and overheads</p>
+            </div>
+            <button onclick="openModal()" class="btn-primary">+ Log Expense</button>
+        </header>
+
+        <!-- Filters Section -->
+        <div class="glass-card" style="padding: 24px; margin-bottom: 30px;">
+            <div class="filter-row">
+                <div class="filter-group">
+                    <label for="filter-category">Filter Category</label>
+                    <select id="filter-category" class="glass-select" onchange="fetchExpenses()">
+                        <option value="">-- All Categories --</option>
+                        <option value="Rent">Rent</option>
+                        <option value="Utilities">Utilities</option>
+                        <option value="Stock">Stock / Wholesale</option>
+                        <option value="Transport">Transport</option>
+                        <option value="Salaries">Salaries</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Expenses Table -->
+        <div class="glass-card" style="padding: 30px;">
+            <div class="table-wrapper">
+                <table class="glass-table">
+                    <thead>
+                        <tr>
+                            <th>Date / Time</th>
+                            <th>Description</th>
+                            <th>Category</th>
+                            <th>Amount</th>
+                            <th>Recorded By</th>
+                        </tr>
+                    </thead>
+                    <tbody id="expenses-tbody">
+                        <tr>
+                            <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                                Loading expense logs...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Expense ModalOverlay -->
+    <div id="expense-modal" class="modal-overlay">
+        <div class="glass-card modal-card">
+            <h2 style="margin-bottom: 24px; font-weight: 600;">Log Business Expense</h2>
+            <form id="expense-form" onsubmit="handleFormSubmit(event)">
+                <div class="glass-input-group">
+                    <label for="form-description">Description</label>
+                    <input type="text" id="form-description" class="glass-input" placeholder="e.g., Umeme Electricity Bill" required>
+                </div>
+                
+                <div class="glass-input-group">
+                    <label for="form-amount">Amount (UGX)</label>
+                    <input type="number" id="form-amount" class="glass-input" placeholder="e.g., 45000" required min="1">
+                </div>
+
+                <div class="glass-input-group">
+                    <label for="form-category">Category</label>
+                    <select id="form-category" class="glass-select" required>
+                        <option value="Rent">Rent</option>
+                        <option value="Utilities">Utilities</option>
+                        <option value="Stock">Stock / Wholesale</option>
+                        <option value="Transport">Transport</option>
+                        <option value="Salaries">Salaries</option>
+                        <option value="Others">Others</option>
+                    </select>
+                </div>
+
+                <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px;">
+                    <button type="button" onclick="closeModal()" class="btn-secondary">Cancel</button>
+                    <button type="submit" class="btn-primary">Log Expense</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/common.js"></script>
+    <script>
+        let businessCurrency = "UGX";
+
+        function formatCurrency(val) {
+            return `${businessCurrency} ${parseFloat(val).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+        }
+
+        async function fetchExpenses() {
+            const category = document.getElementById("filter-category").value;
+            let url = "/api/expenses";
+            if (category) {
+                url += `?category=${category}`;
+            }
+
+            try {
+                const data = await apiFetch(url);
+                if (data) {
+                    renderExpensesTable(data);
+                }
+            } catch (error) {
+                console.error("Fetch expenses error:", error);
+            }
+        }
+
+        function renderExpensesTable(expenses) {
+            const tbody = document.getElementById("expenses-tbody");
+            tbody.innerHTML = "";
+
+            if (expenses.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" style="text-align: center; color: var(--text-secondary); padding: 30px;">
+                            No expense records found.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            expenses.forEach(e => {
+                const tr = document.createElement("tr");
+                const dt = new Date(e.created_at).toLocaleString();
+
+                tr.innerHTML = `
+                    <td>${dt}</td>
+                    <td style="font-weight: 500;">${e.description}</td>
+                    <td><span style="background: rgba(255,255,255,0.04); border: 1px solid var(--glass-border); padding: 4px 8px; border-radius: 6px; font-size: 0.85rem;">${e.category}</span></td>
+                    <td style="font-weight: 600; color: var(--danger);">${formatCurrency(e.amount)}</td>
+                    <td>${e.recorder_name}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        const modal = document.getElementById("expense-modal");
+
+        function openModal() {
+            document.getElementById("expense-form").reset();
+            modal.classList.add("active");
+        }
+
+        function closeModal() {
+            modal.classList.remove("active");
+        }
+
+        async function handleFormSubmit(e) {
+            e.preventDefault();
+
+            const payload = {
+                description: document.getElementById("form-description").value.trim(),
+                amount: parseFloat(document.getElementById("form-amount").value),
+                category: document.getElementById("form-category").value
+            };
+
+            try {
+                const data = await apiFetch("/api/expenses", {
+                    method: "POST",
+                    body: payload
+                });
+
+                if (data) {
+                    showToast("Expense logged successfully!");
+                    closeModal();
+                    fetchExpenses();
+                }
+            } catch (error) {
+                console.error("Log expense error:", error);
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            renderSidebar("expenses");
+            fetchExpenses();
+        });
+    </script>
+</body>
+</html>
