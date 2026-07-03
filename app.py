@@ -173,7 +173,8 @@ def api_login(data: LoginSchema):
         "username": user_info["username"],
         "name": user_info["name"],
         "business_id": user_info["business_id"],
-        "pending_onboarding": pending
+        "pending_onboarding": pending,
+	"permissions": database.get_user_permissions(user_info["id"]) if user_info["role"] == "staff" else []
     }
 
 # 3. Onboarding Setup
