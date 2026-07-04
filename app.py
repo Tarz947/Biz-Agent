@@ -61,10 +61,34 @@ class OnboardingSchema(BaseModel):
 
 class ProductCreateSchema(BaseModel):
     name: str
+    variant: Optional[str] = None
     buying_price: float
     selling_price: float
     stock_quantity: int
     low_stock_threshold: int = Field(5, ge=1)
+    category: Optional[str] = None
+    description: Optional[str] = None
+
+class ProductEditSchema(BaseModel):
+    name: str
+    buying_price: float
+    selling_price: float
+    low_stock_threshold: int = Field(5, ge=1)
+    category: Optional[str] = None
+    description: Optional[str] = None
+    stock_quantity: Optional[int] = None  # Only used if product has no variants
+
+class VariantCreateSchema(BaseModel):
+    variant_name: str
+    stock_quantity: int
+    buying_price: Optional[float] = None   # Inherits parent price if omitted
+    selling_price: Optional[float] = None  # Inherits parent price if omitted
+
+class VariantEditSchema(BaseModel):
+    variant_name: str
+    stock_quantity: int
+    buying_price: Optional[float] = None
+    selling_price: Optional[float] = None
 
 class SaleCreateSchema(BaseModel):
     product_id: int
@@ -221,15 +245,17 @@ def api_dashboard(current_user: dict = Depends(get_current_user)):
             detail=str(e)
         )
 
-# 5. Products List
+# 5. Products List (grouped)
 @app.get("/api/products")
 def api_get_products(current_user: dict = Depends(get_current_user)):
-    products = database.get_products(current_user["business_id"])
+    products = database.get_products_grouped(current_user["business_id"])
     
-    # Security filter: strip buying price for staff users without view_reports permission
+    # Security filter: strip buying price for staff without view_reports permission
     if current_user["role"] == "staff" and not database.has_permission(current_user["id"], "view_reports"):
         for p in products:
             p.pop("buying_price", None)
+            for v in p.get("variants", []):
+                v.pop("buying_price", None)
             
     return products
 
@@ -256,6 +282,7 @@ def api_add_product(data: ProductCreateSchema, current_user: dict = Depends(get_
                 business_id=current_user["business_id"],
                 product_id=existing_prod["id"],
                 name=existing_prod["name"],
+                variant=data.variant,
                 buying_price=data.buying_price,
                 selling_price=data.selling_price,
                 stock_quantity=new_stock,
@@ -268,6 +295,7 @@ def api_add_product(data: ProductCreateSchema, current_user: dict = Depends(get_
             prod = database.add_product(
                 business_id=current_user["business_id"],
                 name=data.name,
+                variant=data.variant,
                 buying_price=data.buying_price,
                 selling_price=data.selling_price,
                 stock_quantity=data.stock_quantity,
@@ -279,32 +307,72 @@ def api_add_product(data: ProductCreateSchema, current_user: dict = Depends(get_
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-# 7. Edit Product
+# 7. Edit Product (parent-level fields only)
 @app.put("/api/products/{product_id}")
-def api_update_product(product_id: int, data: ProductCreateSchema, current_user: dict = Depends(get_current_user)):
+def api_update_product(product_id: int, data: ProductEditSchema, current_user: dict = Depends(get_current_user)):
     if current_user["role"] != "owner" and not database.has_permission(current_user["id"], "add_stock"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: You do not have permission to manage products"
-        )
-    # Check if exists
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     prod = database.get_product(current_user["business_id"], product_id)
     if not prod:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
-        
     try:
+        # Only update stock if product has no variants
+        stock = data.stock_quantity if data.stock_quantity is not None else prod["stock_quantity"]
         database.update_product(
             business_id=current_user["business_id"],
             product_id=product_id,
             name=data.name,
+            variant=prod.get("variant"),
             buying_price=data.buying_price,
             selling_price=data.selling_price,
-            stock_quantity=data.stock_quantity,
-            low_stock_threshold=data.low_stock_threshold
+            stock_quantity=stock,
+            low_stock_threshold=data.low_stock_threshold,
+            category=data.category,
+            description=data.description
         )
         if current_user["role"] == "staff":
-            database.log_staff_activity(current_user["business_id"], current_user["id"], f"Updated details/stock for product '{data.name}' (New stock: {data.stock_quantity})")
+            database.log_staff_activity(current_user["business_id"], current_user["id"], f"Updated product '{data.name}'")
         return {"status": "success", "message": "Product updated"}
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+# 7b. Add Variant to a Product
+@app.post("/api/products/{product_id}/variants")
+def api_add_variant(product_id: int, data: VariantCreateSchema, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "owner" and not database.has_permission(current_user["id"], "add_stock"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    try:
+        variant = database.add_variant(
+            business_id=current_user["business_id"],
+            parent_id=product_id,
+            variant_name=data.variant_name,
+            stock_quantity=data.stock_quantity,
+            buying_price=data.buying_price,
+            selling_price=data.selling_price
+        )
+        if current_user["role"] == "staff":
+            database.log_staff_activity(current_user["business_id"], current_user["id"], f"Added variant '{data.variant_name}' with stock {data.stock_quantity}")
+        return variant
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+# 7c. Edit a Variant
+@app.put("/api/products/variants/{variant_id}")
+def api_update_variant(variant_id: int, data: VariantEditSchema, current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "owner" and not database.has_permission(current_user["id"], "add_stock"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    try:
+        database.update_variant(
+            business_id=current_user["business_id"],
+            variant_id=variant_id,
+            variant_name=data.variant_name,
+            stock_quantity=data.stock_quantity,
+            buying_price=data.buying_price,
+            selling_price=data.selling_price
+        )
+        if current_user["role"] == "staff":
+            database.log_staff_activity(current_user["business_id"], current_user["id"], f"Updated variant stock to {data.stock_quantity}")
+        return {"status": "success", "message": "Variant updated"}
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -323,6 +391,20 @@ def api_delete_product(product_id: int, current_user: dict = Depends(get_current
         
     database.delete_product(current_user["business_id"], product_id)
     return {"status": "success", "message": "Product deleted"}
+
+# 8b. Merge duplicate products
+@app.post("/api/products/merge-duplicates")
+def api_merge_duplicates(current_user: dict = Depends(get_current_user)):
+    if current_user["role"] != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only owners can merge duplicate products"
+        )
+    try:
+        merged = database.merge_duplicate_products(current_user["business_id"])
+        return {"status": "success", "merged": merged, "count": len(merged)}
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 # 9. Sales list with filters
 @app.get("/api/sales")

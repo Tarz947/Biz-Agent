@@ -55,14 +55,32 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         business_id INTEGER NOT NULL,
         name TEXT NOT NULL,
+        variant TEXT DEFAULT NULL,
+        parent_id INTEGER DEFAULT NULL,
+        category TEXT DEFAULT NULL,
+        description TEXT DEFAULT NULL,
         buying_price REAL NOT NULL,
         selling_price REAL NOT NULL,
         stock_quantity INTEGER NOT NULL,
         low_stock_threshold INTEGER DEFAULT 5,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (business_id) REFERENCES businesses (id) ON DELETE CASCADE
+        FOREIGN KEY (business_id) REFERENCES businesses (id) ON DELETE CASCADE,
+        FOREIGN KEY (parent_id) REFERENCES products (id) ON DELETE CASCADE
     )
     """)
+    
+    # Safe migrations for existing databases
+    for migration in [
+        "ALTER TABLE products ADD COLUMN variant TEXT DEFAULT NULL",
+        "ALTER TABLE products ADD COLUMN parent_id INTEGER DEFAULT NULL",
+        "ALTER TABLE products ADD COLUMN category TEXT DEFAULT NULL",
+        "ALTER TABLE products ADD COLUMN description TEXT DEFAULT NULL",
+    ]:
+        try:
+            cursor.execute(migration)
+            conn.commit()
+        except Exception:
+            pass  # Column already exists
     
     # 4. sales table
     cursor.execute("""
@@ -214,17 +232,17 @@ def get_business(business_id: int):
     return dict(res) if res else None
 
 # Product CRUD
-def add_product(business_id: int, name: str, buying_price: float, selling_price: float, stock_quantity: int, low_stock_threshold: int = 5):
+def add_product(business_id: int, name: str, buying_price: float, selling_price: float, stock_quantity: int, low_stock_threshold: int = 5, variant: str = None):
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "INSERT INTO products (business_id, name, buying_price, selling_price, stock_quantity, low_stock_threshold) VALUES (?, ?, ?, ?, ?, ?)",
-            (business_id, name, buying_price, selling_price, stock_quantity, low_stock_threshold)
+            "INSERT INTO products (business_id, name, variant, buying_price, selling_price, stock_quantity, low_stock_threshold) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (business_id, name, variant, buying_price, selling_price, stock_quantity, low_stock_threshold)
         )
         pid = cursor.lastrowid
         conn.commit()
-        return {"id": pid, "name": name, "buying_price": buying_price, "selling_price": selling_price, "stock_quantity": stock_quantity, "low_stock_threshold": low_stock_threshold}
+        return {"id": pid, "name": name, "variant": variant, "buying_price": buying_price, "selling_price": selling_price, "stock_quantity": stock_quantity, "low_stock_threshold": low_stock_threshold}
     finally:
         conn.close()
 
@@ -236,6 +254,88 @@ def get_products(business_id: int):
     conn.close()
     return [dict(row) for row in rows]
 
+def get_products_grouped(business_id: int):
+    """Returns products structured as parent products with their variants nested inside."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    
+    # Get all parent products (no parent_id set)
+    cursor.execute(
+        "SELECT * FROM products WHERE business_id = ? AND (parent_id IS NULL OR parent_id = 0) ORDER BY name ASC",
+        (business_id,)
+    )
+    parents = [dict(row) for row in cursor.fetchall()]
+    
+    for parent in parents:
+        # Get variants for this parent
+        cursor.execute(
+            "SELECT * FROM products WHERE business_id = ? AND parent_id = ? ORDER BY variant ASC",
+            (business_id, parent["id"])
+        )
+        variants = [dict(row) for row in cursor.fetchall()]
+        parent["variants"] = variants
+        
+        if variants:
+            parent["total_stock"] = sum(v["stock_quantity"] for v in variants)
+        else:
+            parent["total_stock"] = parent["stock_quantity"]
+    
+    conn.close()
+    return parents
+
+def add_variant(business_id: int, parent_id: int, variant_name: str, stock_quantity: int, buying_price: float = None, selling_price: float = None):
+    """Adds a variant row linked to a parent product. Inherits prices if not provided."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        parent = dict(cursor.execute(
+            "SELECT * FROM products WHERE business_id = ? AND id = ?", (business_id, parent_id)
+        ).fetchone())
+        if not parent:
+            raise Exception("Parent product not found")
+        
+        bp = buying_price if buying_price is not None else parent["buying_price"]
+        sp = selling_price if selling_price is not None else parent["selling_price"]
+        
+        cursor.execute(
+            "INSERT INTO products (business_id, name, variant, parent_id, buying_price, selling_price, stock_quantity, low_stock_threshold) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (business_id, parent["name"], variant_name, parent_id, bp, sp, stock_quantity, parent["low_stock_threshold"])
+        )
+        vid = cursor.lastrowid
+        conn.commit()
+        return {"id": vid, "parent_id": parent_id, "variant": variant_name, "stock_quantity": stock_quantity, "buying_price": bp, "selling_price": sp}
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
+def update_variant(business_id: int, variant_id: int, variant_name: str, stock_quantity: int, buying_price: float = None, selling_price: float = None):
+    """Updates a variant row."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        variant = cursor.execute(
+            "SELECT * FROM products WHERE business_id = ? AND id = ?", (business_id, variant_id)
+        ).fetchone()
+        if not variant:
+            raise Exception("Variant not found")
+        
+        bp = buying_price if buying_price is not None else variant["buying_price"]
+        sp = selling_price if selling_price is not None else variant["selling_price"]
+        
+        cursor.execute(
+            "UPDATE products SET variant = ?, stock_quantity = ?, buying_price = ?, selling_price = ? WHERE business_id = ? AND id = ?",
+            (variant_name, stock_quantity, bp, sp, business_id, variant_id)
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
 def get_product(business_id: int, product_id: int):
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -244,16 +344,66 @@ def get_product(business_id: int, product_id: int):
     conn.close()
     return dict(row) if row else None
 
-def update_product(business_id: int, product_id: int, name: str, buying_price: float, selling_price: float, stock_quantity: int, low_stock_threshold: int):
+def update_product(business_id: int, product_id: int, name: str, buying_price: float, selling_price: float, stock_quantity: int, low_stock_threshold: int, variant: str = None, category: str = None, description: str = None):
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "UPDATE products SET name = ?, buying_price = ?, selling_price = ?, stock_quantity = ?, low_stock_threshold = ? WHERE business_id = ? AND id = ?",
-            (name, buying_price, selling_price, stock_quantity, low_stock_threshold, business_id, product_id)
+            "UPDATE products SET name = ?, variant = ?, buying_price = ?, selling_price = ?, stock_quantity = ?, low_stock_threshold = ?, category = ?, description = ? WHERE business_id = ? AND id = ?",
+            (name, variant, buying_price, selling_price, stock_quantity, low_stock_threshold, category, description, business_id, product_id)
         )
         conn.commit()
         return True
+    finally:
+        conn.close()
+
+
+def merge_duplicate_products(business_id: int):
+    """Finds products with identical names, merges their stock into one row, and deletes the duplicates."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        # Find names that appear more than once
+        cursor.execute(
+            "SELECT name FROM products WHERE business_id = ? GROUP BY name HAVING COUNT(*) > 1",
+            (business_id,)
+        )
+        duplicate_names = [row["name"] for row in cursor.fetchall()]
+        
+        merged = []
+        for name in duplicate_names:
+            cursor.execute(
+                "SELECT * FROM products WHERE business_id = ? AND name = ? ORDER BY id ASC",
+                (business_id, name)
+            )
+            dupes = cursor.fetchall()
+            
+            # Keep the first row, sum all stock quantities
+            keep = dupes[0]
+            total_stock = sum(d["stock_quantity"] for d in dupes)
+            dupe_ids = [d["id"] for d in dupes[1:]]
+            
+            # Update the keeper with combined stock
+            cursor.execute(
+                "UPDATE products SET stock_quantity = ? WHERE id = ?",
+                (total_stock, keep["id"])
+            )
+            
+            # Reassign any sales records from duplicate rows to the keeper
+            for old_id in dupe_ids:
+                cursor.execute(
+                    "UPDATE sales SET product_id = ? WHERE product_id = ?",
+                    (keep["id"], old_id)
+                )
+                cursor.execute("DELETE FROM products WHERE id = ?", (old_id,))
+            
+            merged.append({"name": name, "kept_id": keep["id"], "merged_stock": total_stock, "duplicates_removed": len(dupe_ids)})
+        
+        conn.commit()
+        return merged
+    except Exception as e:
+        conn.rollback()
+        raise e
     finally:
         conn.close()
 
