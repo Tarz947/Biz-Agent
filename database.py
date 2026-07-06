@@ -150,7 +150,24 @@ def init_db():
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
     )
     """)
-    
+
+    # 9. agent_tasks table — persists pending AI task state between conversation turns.
+    # Allows the AI to resume multi-step tasks after page changes or server restarts.
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS agent_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        business_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        task_type TEXT NOT NULL,
+        collected_data TEXT NOT NULL DEFAULT \'{}\',
+        missing_fields TEXT NOT NULL DEFAULT \'[]\',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (business_id) REFERENCES businesses (id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+    )
+    """)
+
     conn.commit()
     conn.close()
 
@@ -772,5 +789,104 @@ def get_staff_activities(business_id: int, limit: int = 20) -> list:
             (business_id, limit)
         )
         return [dict(row) for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Agent Task State — used by agent.py for multi-turn conversation memory
+# ─────────────────────────────────────────────────────────────────────────────
+
+import json as _json
+
+def save_agent_task(business_id: int, user_id: int, task_type: str,
+                    collected_data: dict, missing_fields: list):
+    """Saves or replaces the current pending AI task for a user.
+    Only one active task per user is kept at a time."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "DELETE FROM agent_tasks WHERE business_id = ? AND user_id = ?",
+            (business_id, user_id)
+        )
+        cursor.execute(
+            """INSERT INTO agent_tasks
+               (business_id, user_id, task_type, collected_data, missing_fields, updated_at)
+               VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)""",
+            (business_id, user_id, task_type,
+             _json.dumps(collected_data), _json.dumps(missing_fields))
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_agent_task(business_id: int, user_id: int) -> dict | None:
+    """Returns the current pending task for a user, or None if none exists."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """SELECT * FROM agent_tasks
+               WHERE business_id = ? AND user_id = ?
+               ORDER BY updated_at DESC LIMIT 1""",
+            (business_id, user_id)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None
+        task = dict(row)
+        task["collected_data"] = _json.loads(task["collected_data"])
+        task["missing_fields"] = _json.loads(task["missing_fields"])
+        return task
+    finally:
+        conn.close()
+
+
+def clear_agent_task(business_id: int, user_id: int):
+    """Clears the pending task for a user after it is completed or cancelled."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "DELETE FROM agent_tasks WHERE business_id = ? AND user_id = ?",
+            (business_id, user_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_recent_chat_history(business_id: int, user_id: int,
+                             limit: int = 12, within_minutes: int = 60) -> list:
+    """Returns recent chat messages within a time window.
+
+    Uses a time window (default 60 min) to prevent old conversations from
+    bleeding into new ones. Falls back to the last 6 messages if nothing
+    exists within the window, so continuity is preserved after long breaks.
+    """
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """SELECT role, message FROM chat_messages
+               WHERE business_id = ? AND user_id = ?
+               AND created_at >= datetime('now', ? || ' minutes')
+               ORDER BY id ASC LIMIT ?""",
+            (business_id, user_id, f"-{within_minutes}", limit)
+        )
+        rows = cursor.fetchall()
+
+        if not rows:
+            # Nothing recent — fall back to last few messages for continuity
+            cursor.execute(
+                """SELECT role, message FROM chat_messages
+                   WHERE business_id = ? AND user_id = ?
+                   ORDER BY id DESC LIMIT 6""",
+                (business_id, user_id)
+            )
+            rows = list(reversed(cursor.fetchall()))
+
+        return [dict(row) for row in rows]
     finally:
         conn.close()

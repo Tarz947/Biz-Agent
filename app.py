@@ -591,6 +591,7 @@ def api_get_staff_activities(current_user: dict = Depends(get_current_user)):
 @app.post("/api/chat")
 def api_chat(data: ChatSchema, current_user: dict = Depends(get_current_user)):
     # 1. Save user message to database
+    print("API /api/chat endpoint reached")
     database.save_chat_message(
         business_id=current_user["business_id"],
         user_id=current_user["id"],
