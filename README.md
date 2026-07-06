@@ -69,7 +69,7 @@ cd Biz-Agent
 pip install -r requirements.txt
 ```
 
-### 3. Create a `.env` file
+### 3. Create a `.env` file (save it as All files and not a .txt file)
 
 ```env
 GEMINI_API_KEY=your_api_key
